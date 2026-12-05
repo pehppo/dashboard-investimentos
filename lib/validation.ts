@@ -75,3 +75,19 @@ export const signInSchema = z.object({
   email: z.string().trim().email("E-mail inválido"),
   password: z.string().min(1, "Informe a senha"),
 });
+
+// Assistente de aportes: limita quantidade e tamanho das mensagens para não gastar a cota do Gemini.
+export const CHAT_MAX_MESSAGES = 40;
+export const CHAT_MAX_CHARS = 2000;
+
+export const chatRequestSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().trim().min(1).max(CHAT_MAX_CHARS),
+      }),
+    )
+    .min(1)
+    .max(CHAT_MAX_MESSAGES),
+});

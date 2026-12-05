@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createDeferredClient } from "@/lib/supabase/deferred";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { annualizeDailyRate, type RendaFixaRates } from "@/lib/calc/rendafixa";
 
 type SupabaseLike = Awaited<ReturnType<typeof createClient>>;
@@ -66,11 +67,18 @@ export async function refreshIndexValueIfStale(
 
   if (!isStale) return;
 
+  // O cache só é gravado pelo servidor (os usuários não têm permissão de escrita nele).
+  const admin = createAdminClient();
+  if (!admin) {
+    console.warn("refreshIndexValueIfStale: SUPABASE_SERVICE_ROLE_KEY ausente; cache de índices não será atualizado");
+    return;
+  }
+
   try {
     const fresh = await fetchLatestFromBcb(seriesCode);
     if (!fresh) return;
 
-    const { error } = await supabase
+    const { error } = await admin
       .from("index_series")
       .upsert(
         { series_code: seriesCode, ref_date: fresh.refDate, value: fresh.value },

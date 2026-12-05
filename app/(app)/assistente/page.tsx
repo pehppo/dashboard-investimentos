@@ -1,5 +1,5 @@
 import { Landmark, LineChart, Wallet } from "lucide-react";
-import { getPortfolioSnapshot } from "@/lib/actions/chat";
+import { getPortfolioSnapshot } from "@/lib/data/chat";
 import { formatBRL } from "@/lib/format";
 import { InvestmentChat } from "@/components/chat/investment-chat";
 import {

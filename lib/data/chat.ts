@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { getLatestQuotes } from "@/lib/actions/quotes";
+import { getLatestQuotes } from "@/lib/data/quotes";
 import { Position, formatIndexador } from "@/lib/types";
 
 export interface PortfolioSnapshot {

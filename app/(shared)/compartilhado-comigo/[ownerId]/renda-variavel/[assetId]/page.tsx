@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getPriceHistory } from "@/lib/actions/quotes";
+import { getPriceHistory } from "@/lib/data/quotes";
 import { formatBRL, formatDate } from "@/lib/format";
 import { Position, Transaction, RV_TYPE_LABELS, TX_TYPE_LABELS } from "@/lib/types";
 import { PriceHistoryChart } from "@/components/investments/price-history-chart";

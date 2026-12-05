@@ -10,7 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { refreshQuotesIfStale, getLatestQuotes } from "@/lib/actions/quotes";
+import { refreshQuotesIfStale, getLatestQuotes } from "@/lib/data/quotes";
 import { getRendaFixaRates, refreshRendaFixaRatesIfStale } from "@/lib/external/bcb-sgs";
 import { estimateRendaFixaValue } from "@/lib/calc/rendafixa";
 import { formatBRL, formatPercent } from "@/lib/format";

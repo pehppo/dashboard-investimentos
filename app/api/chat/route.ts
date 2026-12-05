@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getPortfolioSnapshot, PortfolioSnapshot } from "@/lib/actions/chat";
+import { getPortfolioSnapshot, PortfolioSnapshot } from "@/lib/data/chat";
 import { generateChatReply, GeminiMessage } from "@/lib/external/gemini";
 import { formatBRL } from "@/lib/format";
+import { chatRequestSchema } from "@/lib/validation";
+
+// Só as últimas mensagens vão para o Gemini: o contexto fica curto e a cota rende mais.
+const HISTORY_SENT_TO_MODEL = 20;
 
 const SYSTEM_PROMPT_RULES = `Você ajuda o usuário a decidir como alocar um novo aporte na carteira de investimentos dele.
 
@@ -43,10 +47,6 @@ Renda Fixa — investido: ${formatBRL(snapshot.rendaFixa.totalInvestido)}
 ${rfLines}`;
 }
 
-interface ChatRequestBody {
-  messages?: { role: "user" | "assistant"; content: string }[];
-}
-
 export async function POST(req: Request) {
   const supabase = await createClient();
   const {
@@ -57,17 +57,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
-  let body: ChatRequestBody;
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Corpo da requisição inválido" }, { status: 400 });
   }
 
-  const messages = Array.isArray(body.messages) ? body.messages : [];
-  if (messages.length === 0) {
-    return NextResponse.json({ error: "Nenhuma mensagem enviada" }, { status: 400 });
+  const parsed = chatRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Mensagem vazia ou longa demais (máximo de 2.000 caracteres)." },
+      { status: 400 },
+    );
   }
+  const messages = parsed.data.messages.slice(-HISTORY_SENT_TO_MODEL);
 
   const snapshot = await getPortfolioSnapshot();
   const systemPrompt = buildSystemPrompt(snapshot);

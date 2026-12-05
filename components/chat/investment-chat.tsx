@@ -57,7 +57,8 @@ export function InvestmentChat() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextMessages }),
+        // o servidor só usa as 20 últimas; mandar só elas mantém a requisição pequena
+        body: JSON.stringify({ messages: nextMessages.slice(-20) }),
       });
       const data = await res.json();
 
@@ -113,6 +114,7 @@ export function InvestmentChat() {
       <div className="flex gap-2">
         <Textarea
           value={input}
+          maxLength={2000}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

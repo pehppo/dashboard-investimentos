@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createDeferredClient } from "@/lib/supabase/deferred";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchQuotes, fetchHistoricalPrices } from "@/lib/external/brapi";
 
 const STALE_MINUTES = 15;
@@ -29,11 +30,18 @@ export async function refreshQuotesIfStale(tickers: string[], accessToken?: stri
 
   if (staleOrMissing.length === 0) return;
 
+  // O cache só é gravado pelo servidor (os usuários não têm permissão de escrita nele).
+  const admin = createAdminClient();
+  if (!admin) {
+    console.warn("refreshQuotesIfStale: SUPABASE_SERVICE_ROLE_KEY ausente; cache de cotações não será atualizado");
+    return;
+  }
+
   try {
     const fresh = await fetchQuotes(staleOrMissing);
     if (fresh.length === 0) return;
 
-    const { error } = await supabase.from("price_quotes").insert(
+    const { error } = await admin.from("price_quotes").insert(
       fresh.map((q) => ({
         ticker: q.ticker,
         price: q.price,
@@ -98,8 +106,9 @@ export async function getPriceHistory(ticker: string): Promise<PricePoint[]> {
     const existingDays = new Set(existing.map((p) => p.date.slice(0, 10)));
     const newPoints = historical.filter((p) => !existingDays.has(p.date.slice(0, 10)));
 
-    if (newPoints.length > 0) {
-      const { error } = await supabase.from("price_quotes").insert(
+    const admin = createAdminClient();
+    if (newPoints.length > 0 && admin) {
+      const { error } = await admin.from("price_quotes").insert(
         newPoints.map((p) => ({
           ticker,
           price: p.price,

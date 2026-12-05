@@ -2,7 +2,7 @@ import Link from "next/link";
 import { after } from "next/server";
 import { LineChart, Wallet, TrendingUp, TrendingDown } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { refreshQuotesIfStale, getLatestQuotes } from "@/lib/actions/quotes";
+import { refreshQuotesIfStale, getLatestQuotes } from "@/lib/data/quotes";
 import { formatBRL, formatPercent, formatDate } from "@/lib/format";
 import { Position, RvType, TxType, TX_TYPE_LABELS, RV_TYPE_LABELS } from "@/lib/types";
 import { cn } from "@/lib/utils";
