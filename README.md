@@ -1,15 +1,54 @@
 # Dashboard de Investimentos
 
-Aplicação pessoal para controlar e lançar investimentos: renda variável
-(ações, FIIs, ETFs, BDRs) e renda fixa (CDB, Tesouro Direto, LCI, LCA).
+Aplicação web para acompanhar uma carteira de investimentos pessoal em um só lugar: **renda variável** (ações, FIIs, ETFs, BDRs) com cotações atualizadas, **renda fixa** (CDB, Tesouro Direto, LCI, LCA) com projeção pelos índices do Banco Central, **proventos**, **compartilhamento somente leitura** e um **assistente de aportes com IA**.
 
-## Stack
+[![CI](https://github.com/pehppo/dashboard-investimentos/actions/workflows/ci.yml/badge.svg)](https://github.com/pehppo/dashboard-investimentos/actions/workflows/ci.yml)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20RLS-3FCF8E?logo=supabase&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini-assistente-8E75B2?logo=googlegemini&logoColor=white)
 
-- [Next.js](https://nextjs.org) (App Router, TypeScript) + Tailwind CSS + [shadcn/ui](https://ui.shadcn.com)
-- [Supabase](https://supabase.com) — Postgres, Auth (e-mail/senha + Google) e RLS
-- [brapi.dev](https://brapi.dev) — cotações de ações/FIIs/ETFs em tempo real
-- [Banco Central (SGS)](https://dadosabertos.bcb.gov.br/) — taxas de CDI, Selic e IPCA usadas na projeção de renda fixa
-- [Google Gemini](https://ai.google.dev) — assistente de recomendação de aporte (tier gratuito)
+## Funcionalidades
+
+- **Resumo da carteira**: patrimônio atual, valor investido, resultado e alocação entre renda variável e renda fixa.
+- **Renda variável**: posições com quantidade, preço médio e resultado, cotações da [brapi.dev](https://brapi.dev) e gráfico do histórico de preço de cada ativo.
+- **Renda fixa**: prefixado, % do CDI, % da Selic e IPCA+, com o valor projetado até o vencimento usando as taxas publicadas pelo Banco Central.
+- **Proventos**: registro de dividendos e rendimentos por ativo.
+- **Compartilhamento somente leitura**: o dono da carteira libera o acesso por e-mail e pode revogar quando quiser; quem recebe só visualiza.
+- **Assistente de aportes**: conversa com o Gemini para dividir um novo aporte entre os ativos que o usuário **já tem**, de acordo com a proporção que ele deseja.
+- Login por e-mail e senha ou com Google, tema claro e escuro, layout responsivo.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    U[Navegador] --> N[Next.js 16<br/>App Router<br/>Server Components e Server Actions]
+    N --> S[(Supabase<br/>Postgres + Auth<br/>RLS por usuário)]
+    N --> B[brapi.dev<br/>cotações]
+    N --> C[Banco Central SGS<br/>CDI, Selic, IPCA]
+    N --> G[Google Gemini<br/>assistente de aportes]
+```
+
+As chamadas às APIs externas e as chaves ficam **no servidor** (Server Actions e Route Handler). O navegador só fala com o Next.js e, para a sessão, com o Supabase.
+
+## Decisões técnicas
+
+- **Segurança em duas camadas.** Todas as tabelas têm *Row Level Security*: no banco, cada usuário só lê os próprios dados. Quando entrou o compartilhamento, as políticas passaram a liberar também a carteira de quem compartilhou, e as páginas pessoais, que confiavam só no RLS, começaram a misturar dados do dono e de quem compartilhou. A correção foi filtrar explicitamente pelo `user_id` nas consultas, restringir a leitura de perfis a quem tem relação de compartilhamento e validar o dono do ativo antes de lançar um provento ([commit](https://github.com/pehppo/dashboard-investimentos/commit/a89aec9)).
+- **Cache de mercado só gravado pelo servidor.** Cotações e taxas são compartilhadas por todos os usuários, então nenhum usuário pode gravar nelas: só o servidor, com a chave `service_role` num módulo marcado como `server-only` ([migration 0006](supabase/migrations/0006_cache_server_only_writes.sql)). Antes, qualquer conta podia gravar uma cotação falsa e alterar o patrimônio exibido para todos.
+- **Busca de usuário por e-mail sem expor a tabela.** Para compartilhar, é preciso achar o usuário pelo e-mail antes de existir qualquer relação. Em vez de liberar a leitura de todos os perfis, uma função `security definer` devolve só o id ([migration 0005](supabase/migrations/0005_profiles_restrict_select.sql)).
+- **Cache das cotações e dos índices no banco.** Cotações e taxas do Banco Central ficam gravadas no Supabase e só são buscadas de novo quando estão velhas. Se a API externa falhar, a página continua funcionando com o último valor salvo.
+- **Uma cotação por requisição na brapi.dev.** O plano gratuito não devolvia vários ativos na mesma chamada, então as cotações são buscadas em paralelo, um ativo por requisição, e uma falha isolada não derruba as outras ([commit](https://github.com/pehppo/dashboard-investimentos/commit/9ac21cc)).
+- **Projeção de renda fixa explícita.** O valor no vencimento é uma estimativa com a última taxa publicada mantida constante, e a interface trata como estimativa. As contas convertem a taxa diária do CDI para anual pela convenção de 252 dias úteis.
+- **Assistente com limites.** O Gemini recebe a carteira do usuário e regras fixas: só sugere reforçar ativos que a pessoa já tem e deixa claro que não é recomendação de investimento.
+- **Login sem redirecionamento aberto.** Depois do login, o app só volta para caminhos internos: um link com `next=//outro-site.com` não tira o usuário do app.
+- **Assistente com limites de uso.** No máximo 2.000 caracteres por mensagem, e só as 20 últimas mensagens vão para o Gemini, para a cota gratuita não ser esgotada.
+- **Validação com Zod** dos dados de formulário (cadastro, lançamentos, proventos, compartilhamento) nas Server Actions, antes de gravar.
+
+## Qualidade
+
+- **Testes** com Vitest para as contas de renda fixa, a formatação de valores e datas, o redirecionamento do login e os limites do assistente (`npm test`). Os testes rodam no fuso de Brasília, que é onde aparecem bugs de data.
+- **CI no GitHub Actions** a cada push: lint, checagem de tipos, testes e build.
+- **Dependências sem alertas** no `npm audit` e cabeçalhos de segurança em todas as respostas (`next.config.ts`).
 
 ## Rodando localmente
 
@@ -30,18 +69,23 @@ Aplicação pessoal para controlar e lançar investimentos: renda variável
    ```
 
    - `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` vêm de Project Settings → API no painel do Supabase.
+   - `SUPABASE_SERVICE_ROLE_KEY` também vem de Project Settings → API. Fica **só no servidor** e é usada apenas para gravar o cache de cotações e índices. Nunca a coloque numa variável `NEXT_PUBLIC_`. Sem ela, o app funciona, mas as cotações e as taxas param de se atualizar.
    - `BRAPI_TOKEN` é gratuito, gerado em [brapi.dev](https://brapi.dev). Sem ele, as cotações em tempo real ficam indisponíveis (o resto do app funciona normalmente).
    - `GEMINI_API_KEY` é gratuita, gerada em [Google AI Studio](https://aistudio.google.com/apikey). Sem ela, o assistente de aportes (`/assistente`) fica indisponível (o resto do app funciona normalmente).
 
-3. Aplique as migrations em `supabase/migrations/` (na ordem, pelo SQL Editor do Supabase ou via Supabase CLI).
+3. Aplique as migrations de `supabase/migrations/`, na ordem, pelo SQL Editor do Supabase ou pela Supabase CLI.
 
-4. Rode o servidor de desenvolvimento:
+4. Rode o servidor de desenvolvimento e acesse [http://localhost:3000](http://localhost:3000):
 
    ```bash
    npm run dev
    ```
 
-   Acesse [http://localhost:3000](http://localhost:3000).
+Outros comandos: `npm test` (testes), `npm run lint`, `npm run typecheck` e `npm run build`.
+
+### Login com Google (opcional)
+
+Requer um OAuth Client ID no Google Cloud Console e o provider Google habilitado no Supabase (Authentication → Providers → Google), com o redirect URI `https://<seu-projeto>.supabase.co/auth/v1/callback`.
 
 ## Estrutura do projeto
 
@@ -62,15 +106,21 @@ components/
   chat/             UI do assistente de aportes
   ui/               componentes shadcn/ui (não editar manualmente — regenerar via `npx shadcn add`)
 lib/
-  actions/          server actions (mutações e leituras usadas pelas páginas)
+  actions/          server actions (mutações chamadas pelos formulários)
+  data/             leituras no servidor (cotações, snapshot da carteira para o assistente)
   calc/             fórmulas de cálculo (valuation de renda fixa)
+  *.test.ts         testes (Vitest), ao lado do código que testam
   external/         clientes de APIs externas (brapi.dev, Banco Central, Gemini)
-  supabase/         clientes Supabase (browser, servidor, middleware)
-supabase/migrations/ schema do banco (SQL, aplicado manualmente por enquanto)
+  supabase/         clientes Supabase (browser, servidor, proxy de sessão e admin, só no servidor)
+supabase/migrations/ schema do banco e políticas de RLS (SQL)
 ```
 
-## Autenticação com Google
+## Limitações
 
-Requer configurar um OAuth Client ID no Google Cloud Console e habilitar o
-provider Google no painel do Supabase (Authentication → Providers → Google),
-usando como redirect URI: `https://<seu-projeto>.supabase.co/auth/v1/callback`.
+- As projeções de renda fixa são estimativas: mantêm a última taxa publicada constante até o vencimento e não descontam impostos.
+- As cotações dependem da brapi.dev e podem ter atraso.
+- O assistente é uma ferramenta de apoio e organização, não recomendação de investimento.
+
+---
+
+Feito por **Pedro Stevanato** · [LinkedIn](https://www.linkedin.com/in/pehstevanato/) · pehstevanato@gmail.com · Licença [MIT](LICENSE)
